@@ -1,0 +1,32 @@
+#masthead-ad,
+#player-ads,
+#panels ytd-ads-engagement-panel-content-renderer,
+ytd-ad-slot-renderer,
+ytd-in-feed-ad-layout-renderer,
+ytd-display-ad-renderer,
+ytd-promoted-sparkles-web-renderer,
+ytd-promoted-video-renderer,
+ytd-companion-slot-renderer,
+.ytp-ad-overlay-container,
+.ytp-ad-image-overlay,
+.ytp-ad-player-overlay-flyout-cta,
+.ytp-ad-action-interstitial,
+.ytp-ad-persistent-progress-bar-container {
+  display: none !important;
+}
+/* Applied before the first paint. Skip controls retain their layout. */
+#movie_player:is(.ad-showing, .ad-interrupting) {
+  background: #101114 !important;
+}
+#movie_player:is(.ad-showing, .ad-interrupting) > * {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+#movie_player:is(.ad-showing, .ad-interrupting)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2147483647;
+  background: radial-gradient(ellipse, #222229 0%, #101114 72%);
+  pointer-events: none;
+}

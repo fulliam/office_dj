@@ -1,0 +1,8 @@
+EasyList, downloaded at setup, by The EasyList authors (https://easylist.to/).
+Source: https://easylist.to/easylist/easylist.txt
+CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/
+https://easylist.to/pages/licence.html
+
+Ghostery adblocker 2.20.3, MPL 2.0, https://github.com/ghostery/adblocker
+Source packages and integrity hashes: see ../package-lock.json, npm package tarballs and
+individual licenses in node_modules. Upstream source https://github.com/ghostery/adblocker/tree/v2.20.3

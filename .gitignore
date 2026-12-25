@@ -1,0 +1,54 @@
+# Credentials, local settings and editor backups
+.env*
+env
+env.txt
+*.env
+*.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.token
+*.secret
+.npmrc
+.netrc
+*.bak
+*.swp
+*~
+
+# Application state and logs
+data/
+*.sqlite*
+*.db
+*.db-*
+*.log*
+*.lock
+*.partial
+
+# Runtime, packages and local downloads
+.runtime/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.coverage
+node_modules/
+vendor/
+player/filter/easylist.txt
+dist/
+build/
+*.zip
+*.tgz
+*.gz
+*.whl
+*.bundle
+*.tmp
+
+# Local tools
+.DS_Store
+.idea/
+.vscode/
+.codex/
