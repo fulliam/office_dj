@@ -2,17 +2,18 @@
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from config import OurSettings
 from playback import advance, pause, volume
 from urls import InvalidVideoURL, canonical_url, parse_source
 
 
 @dataclass(frozen=True, slots=True)
 class Request:
-    update_id: int
-    chat_id: int
-    user_id: int
+    update_id: int | str
+    chat_id: int | str
+    user_id: int | str
     action: str
     argument: str = ""
     target: int | None = None
@@ -50,13 +51,31 @@ class Service:
         settings = self.settings
         if request.chat_id != settings.allowed_chat_id:
             return Result("forbidden_chat")
-        if not 0 < request.user_id < 2**53:
-            return Result("forbidden_user")
-        if not 0 <= request.update_id < 2**63 or request.action not in self.ACTIONS:
+        external = isinstance(settings, OurSettings)
+        if external:
+            ids = (request.user_id, request.update_id)
+            if any(not isinstance(x, str) or not x.strip() or len(x) > 256 for x in ids):
+                return Result("invalid")
+        else:
+            if not isinstance(request.user_id, int) or not 0 < request.user_id < 2**53:
+                return Result("forbidden_user")
+            if not isinstance(request.update_id, int) or not 0 <= request.update_id < 2**63:
+                return Result("invalid")
+        if request.action not in self.ACTIONS:
             return Result("invalid")
         if len(request.argument) > settings.max_message_length:
             return Result("too_long", "Слишком длинное сообщение.")
+        admin = request.user_id in settings.admin_user_ids
         with self.db.transaction() as conn:
+            if external:
+                # Telegram users/events are positive/nonnegative, group IDs are negative.
+                # Use the other half of each integer space without truncating UUIDs.
+                request = replace(
+                    request,
+                    update_id=-self._external_id(conn, "event", request.update_id),
+                    user_id=-self._external_id(conn, "user", request.user_id),
+                    chat_id=self._external_id(conn, "group", request.chat_id),
+                )
             now = time.time_ns() // 1000000
             if not conn.execute(
                 "INSERT INTO processed_updates VALUES (?,?) ON CONFLICT DO NOTHING",
@@ -67,7 +86,17 @@ class Service:
                 conn, "group", request.chat_id, settings.group_rate_limit, now
             ) or not self._rate(conn, "user", request.user_id, settings.user_rate_limit, now):
                 return Result("rate_limited")
-            return self._dispatch(conn, request, now)
+            return self._dispatch(conn, request, now, admin)
+
+    @staticmethod
+    def _external_id(conn, kind, value):
+        conn.execute(
+            "INSERT OR IGNORE INTO ourmessanger_ids(kind, external_id) VALUES (?, ?)",
+            (kind, value),
+        )
+        return conn.execute(
+            "SELECT id FROM ourmessanger_ids WHERE kind=? AND external_id=?", (kind, value)
+        ).fetchone()[0]
 
     def _rate(self, conn, scope, uid, limit, now):
         row = conn.execute(
@@ -89,8 +118,7 @@ class Service:
         )
         return True
 
-    def _dispatch(self, conn, request, now):
-        admin = request.user_id in self.settings.admin_user_ids
+    def _dispatch(self, conn, request, now, admin):
         match request.action:
             case "help":
                 return self._help()

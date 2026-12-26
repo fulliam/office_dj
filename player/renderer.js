@@ -628,7 +628,12 @@ for (const [id, delta] of [
   };
 }
 window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches('input,textarea,[contenteditable]'))
+  if (
+    e.metaKey ||
+    e.ctrlKey ||
+    e.altKey ||
+    e.target.matches('input,select,textarea,[contenteditable]')
+  )
     return;
   if (e.code === 'Space' && e.target.matches('button')) return;
   const keys = { Space: 'play', ArrowLeft: 'back', ArrowRight: 'forward', KeyM: 'mute' };
@@ -645,20 +650,36 @@ setVolume(75, true);
 setInterval(tick, 1000);
 tick();
 
-async function showTelegram() {
-  if (!window.dj.botStatus) return;
+const modeSelect = $('mode');
+let updating = false;
+async function showConnections(choice) {
+  if (!window.dj.connections || (updating && choice === undefined)) return;
+  if (choice !== undefined) {
+    updating = true;
+    modeSelect.disabled = true;
+  }
   try {
-    const message = await window.dj.botStatus();
-    if (message) {
-      const ok = /получаю сообщения|подключён/.test(message);
-      $('telegram').classList.toggle('online', ok);
-      $('telegram').title = message;
-      $('telegram').textContent = ok ? 'Telegram подключён' : message;
+    const state = await window.dj.connections(choice);
+    if (updating && choice === undefined) return;
+    modeSelect.value = state.mode;
+    for (const name of ['telegram', 'ourmessanger']) {
+      const badge = $(name);
+      const label = name === 'telegram' ? 'Telegram' : 'OurMessanger';
+      const text = state[name].replace(/^Telegram · /, '');
+      const online = /получаю сообщения|подключён|^Подключено/.test(text);
+      badge.hidden = state.mode !== 'both' && state.mode !== name;
+      badge.classList.toggle('online', online);
+      badge.title = label + ' · ' + text;
+      badge.textContent =
+        label + (online ? ' подключён' : ' · ' + (text === 'отключён' ? 'подключение…' : text));
     }
   } catch {
-    $('telegram').classList.remove('online');
-    $('telegram').textContent = 'Telegram · статус недоступен';
+    status('Не удалось обновить подключения');
+  } finally {
+    if (choice !== undefined) updating = false;
+    if (!updating) modeSelect.disabled = false;
   }
 }
-setInterval(showTelegram, 1500);
-showTelegram();
+modeSelect.onchange = () => showConnections(modeSelect.value);
+setInterval(showConnections, 1500);
+showConnections();

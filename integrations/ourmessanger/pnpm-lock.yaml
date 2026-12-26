@@ -1,0 +1,24 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@ourmessanger/bot-sdk':
+        specifier: file:ourmessanger-bot-sdk-0.1.0.tgz
+        version: file:ourmessanger-bot-sdk-0.1.0.tgz
+
+packages:
+
+  '@ourmessanger/bot-sdk@file:ourmessanger-bot-sdk-0.1.0.tgz':
+    resolution: {integrity: sha512-rM/W8CuDUrYOOn/PWrLeDpAyG3hWvHNtlmAc9z4/j2E0vvlHQpqDnb0N42cIghN0yta7qBrRs9PQ3cw/jHogZQ==, tarball: file:ourmessanger-bot-sdk-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=20.3.0'}
+
+snapshots:
+
+  '@ourmessanger/bot-sdk@file:ourmessanger-bot-sdk-0.1.0.tgz': {}

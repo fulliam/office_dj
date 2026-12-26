@@ -1,6 +1,5 @@
-"""Start the player, wait for its first queue read, then start Telegram."""
+"""Start the player, wait for its first queue read, then start configured messengers."""
 
-import fcntl
 import os
 import sqlite3
 import subprocess
@@ -8,13 +7,15 @@ import sys
 import tempfile
 import time
 from contextlib import closing
-from getpass import getpass
 from pathlib import Path
 
 from dotenv import dotenv_values, load_dotenv, set_key
 
-from config import ROOT, STATE, Settings, database_path
+import ourmessanger
+from config import ROOT, STATE, database_path, load_local_settings
+from connections import Connections, initial_mode, stop
 from database import Database
+from platform_utils import lock_file
 
 
 def import_previous():
@@ -27,7 +28,7 @@ def import_previous():
         return
     with open(old / ".dj.lock", "a") as old_lock:
         try:
-            fcntl.flock(old_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(old_lock)
         except BlockingIOError:
             raise SystemExit("Закройте старый плеер DJ kuca и повторите запуск.") from None
         previous_db = old / (dotenv_values(settings).get("DB_PATH") or "data/bot.sqlite3")
@@ -49,58 +50,6 @@ def import_previous():
         log("Настройки скопированы из DJ_kuca_source.")
 
 
-def bot_status(message):
-    file = Path(os.environ["DJ_BOT_STATUS"])
-    file.write_text(message, encoding="utf-8")
-
-
-def load_local_settings():
-    keys = ("TELEGRAM_BOT_TOKEN", "ALLOWED_CHAT_ID", "ADMIN_USER_IDS")
-    for directory in (ROOT.parent, ROOT):
-        for name in (".env", ".env.txt", "env", "env.txt"):
-            path = directory / name
-            if not path.is_file():
-                continue
-            values = dotenv_values(path, encoding="utf-8-sig")
-            # Only import application settings. Keep the queue in its existing location.
-            allowed = set(keys) | {
-                "PLAYER_PROXY",
-                "TELEGRAM_PROXY",
-                "STREAM_HOSTS",
-                "PLAYER_ADBLOCK",
-            }
-            allowed.update(field.name.upper() for field in Settings.limit_fields())
-            for key in allowed:
-                if (values.get(key) or "").strip():
-                    os.environ[key] = values[key].strip()
-            log(f"Настройки загружены из {path}")
-            return
-
-
-def configure():
-    path = STATE / ".env"
-    if not path.exists():
-        path.touch(mode=0o600)
-    load_dotenv(path)
-    for key, prompt in (
-        ("TELEGRAM_BOT_TOKEN", "Токен Telegram-бота"),
-        ("ALLOWED_CHAT_ID", "ID группы (отрицательное число)"),
-        ("ADMIN_USER_IDS", "ID администраторов через запятую"),
-    ):
-        if not os.getenv(key, "").strip():
-            bot_status("Telegram · введите в Терминале: " + prompt.lower())
-            read = getpass if key == "TELEGRAM_BOT_TOKEN" else input
-            value = read(prompt + ": ").strip()
-            if not value:
-                raise SystemExit("Настройка прервана.")
-            os.environ[key] = value
-            set_key(str(path), key, value)
-    try:
-        Settings.from_env()
-    except (KeyError, ValueError):
-        raise SystemExit("Проверьте ID группы, администраторов и лимиты в .env.") from None
-
-
 def prepare_database():
     db = Database(database_path())
     if db.path.exists():
@@ -118,9 +67,13 @@ def log(message):
 
 
 def launch():
-    standalone = "--player-only" in sys.argv[2:]
-    load_local_settings()
+    if source := load_local_settings():
+        log(f"Настройки загружены из {source}")
     load_dotenv(STATE / ".env")
+    preference = STATE / "connections"
+    mode = initial_mode(
+        sys.argv[2:], preference, ourmessanger.enabled(), bool(os.getenv("TELEGRAM_BOT_TOKEN"))
+    )
     if "--auto-proxy" in sys.argv[2:]:
         os.environ["PLAYER_PROXY"] = "auto"
     log(f"Python {sys.version.split()[0]}, SQLite {sqlite3.sqlite_version}. Проверка базы…")
@@ -134,19 +87,25 @@ def launch():
         )
     )
     env = os.environ.copy()
-    for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_PROXY", "ELECTRON_RUN_AS_NODE"):
+    for key in (
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_PROXY",
+        "ELECTRON_RUN_AS_NODE",
+        "OURMESSANGER_BOT_TOKEN",
+    ):
         env.pop(key, None)
     env["DJ_PYTHON"] = sys.executable
-    children = []
-    try:
-        with tempfile.TemporaryDirectory(prefix="dj-kuca-") as tmp:
+    player = None
+    with tempfile.TemporaryDirectory(prefix="dj-kuca-") as tmp:
+        connections = Connections(Path(tmp), mode, preference, sys.argv[1])
+        try:
             ready = Path(tmp) / "ready"
             env["DJ_READY_FILE"] = str(ready)
-            os.environ["DJ_BOT_STATUS"] = env["DJ_BOT_STATUS"] = str(Path(tmp) / "telegram")
-            bot_status("Telegram · отключён" if standalone else "Telegram · проверка настроек")
+            env["DJ_BOT_STATUS"] = str(connections.paths["telegram"])
+            env["DJ_OM_STATUS"] = str(connections.paths["ourmessanger"])
+            env["DJ_MODE_FILE"] = str(connections.request)
             log("Открываю окно Electron…")
             player = subprocess.Popen([sys.argv[1], str(ROOT.parent / "player")], env=env)
-            children.append(player)
             log(f"Процесс Electron PID {player.pid}. Жду загрузки окна и очереди.")
             deadline = time.monotonic() + 35
             while not ready.exists():
@@ -160,43 +119,17 @@ def launch():
                     )
                 time.sleep(0.2)
             log("Окно плеера загружено, очередь прочитана.")
-            bot = None
-            if not standalone:
-                log("Проверяю настройки Telegram. Если появится запрос токена, ввод скрыт.")
-                try:
-                    configure()
-                except (SystemExit, EOFError) as exc:
-                    bot_status("Telegram · настройка не завершена. Проверьте Терминал.")
-                    log(f"Бот не настроен ({exc}). Плеер продолжает работу.")
-                else:
-                    if player.poll() is None:
-                        bot_status("Telegram · подключение…")
-                        bot = subprocess.Popen([sys.executable, "-u", "bot.py"])
-                        children.append(bot)
-                        log(f"Процесс бота PID {bot.pid}. Ожидается ответ Telegram.")
-            else:
-                log("Режим плеера без Telegram.")
             while player.poll() is None:
-                if bot is not None and bot.poll() is not None:
-                    if bot.returncode != 1:
-                        bot_status("Telegram · процесс остановлен. Проверьте Терминал.")
-                    log(f"Бот остановился, код {bot.returncode}. Плеер остаётся открытым.")
-                    bot = None
-                time.sleep(0.5)
+                connections.sync()
+                time.sleep(0.4)
             log(f"Окно закрыто. Код Electron {player.returncode}.")
             raise SystemExit(player.returncode)
-    except KeyboardInterrupt:
-        log("Остановка по Ctrl+C.")
-    finally:
-        for child in children:
-            if child.poll() is None:
-                child.terminate()
-        for child in children:
-            try:
-                child.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+        except KeyboardInterrupt:
+            log("Остановка по Ctrl+C.")
+        finally:
+            connections.close()
+            if player:
+                stop(player)
 
 
 if __name__ == "__main__":
@@ -205,7 +138,7 @@ if __name__ == "__main__":
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(STATE / ".dj.lock", "a") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(lock)
         except BlockingIOError:
             raise SystemExit(
                 "DJ kuca уже запущен. Закройте прежний процесс через Ctrl+C в его Терминале."

@@ -7,7 +7,8 @@
   --accent: #ff916b;
   --gutter: clamp(18px, 2.6vw, 44px);
   font:
-    14px/1.45 -apple-system,
+    14px/1.45 system-ui,
+    -apple-system,
     BlinkMacSystemFont,
     'Helvetica Neue',
     sans-serif;
@@ -77,13 +78,21 @@ header {
   height: 32px;
   color: var(--accent);
 }
-.connection {
+.connections {
   margin-left: auto;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.connection {
+  white-space: nowrap;
+  overflow: hidden;
+  padding-left: 4px;
   gap: 9px;
   font-size: 13px;
   color: var(--muted);
-  overflow-wrap: anywhere;
 }
+
 .connection::before {
   content: '';
   width: 7px;
@@ -562,4 +571,19 @@ h2 {
   * {
     transition: none !important;
   }
+}
+
+#mode {
+  height: 36px;
+  border: 1px solid #393a42;
+  color: inherit;
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#mode:hover {
+  border-color: #61616c;
 }

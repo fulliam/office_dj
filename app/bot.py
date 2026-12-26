@@ -2,8 +2,10 @@ import asyncio
 import logging
 import os
 import traceback
+from getpass import getpass
 from pathlib import Path
 
+from dotenv import load_dotenv, set_key
 from telegram import (
     BotCommand,
     BotCommandScopeAllChatAdministrators,
@@ -34,51 +36,13 @@ from telegram.ext import (
 )
 from telegram.request import HTTPXRequest
 
-from config import Settings
+from commands import BUTTON, expand_links, parse_action
+from config import STATE, Settings
 from database import Database
 from service import Request, Service
-from urls import InvalidVideoURL, extract_candidates, parse_source
 from voting import VotePanel
 
 logger = logging.getLogger("queue_bot")
-COMMANDS = Service.ACTIONS - {"invalid"}
-
-
-def message_text(message):
-    # Telegram offsets are UTF-16 units. Preserve the order of hidden and plain links.
-    raw = message.text.encode("utf-16-le")
-    for entity in sorted(message.entities, key=lambda item: item.offset, reverse=True):
-        if entity.type == "text_link" and entity.url:
-            start = 2 * entity.offset
-            end = start + 2 * entity.length
-            raw = raw[:start] + (" " + entity.url + " ").encode("utf-16-le") + raw[end:]
-    return raw.decode("utf-16-le").strip()
-
-
-def parse_action(text, bot_username):
-    if text.startswith("/"):
-        parts = text.split(maxsplit=1)
-        name, sep, target = parts[0][1:].partition("@")
-        arg = parts[1].strip() if len(parts) > 1 else ""
-        if sep and target.casefold() != bot_username.casefold():
-            return None
-        name = name.lower()
-        if name not in COMMANDS:
-            return None
-        if name != "volume" and bool(arg) != (name in {"add", "remove", "seek"}):
-            return ("invalid", "")
-        return name, arg
-    candidates = extract_candidates(text)
-    if not candidates:
-        return None
-    supported = []
-    for url in candidates:
-        try:
-            parse_source(url)
-        except InvalidVideoURL:
-            continue
-        supported.append(url)
-    return ("add", " ".join(supported)) if supported else None
 
 
 async def send_reply(message, text):
@@ -110,7 +74,7 @@ def build_handler(settings, service, panel):
             or len(m.text) > settings.max_message_length
         ):
             return
-        parsed = parse_action(message_text(m), context.bot.username or "")
+        parsed = parse_action(expand_links(m.text, m.entities), context.bot.username or "")
         if parsed is None:
             return
         try:
@@ -213,6 +177,30 @@ async def telegram_ready(app):
     await panel.start(app, sync_menu)
 
 
+def configure():
+    path = STATE / ".env"
+    if not path.exists():
+        path.touch(mode=0o600)
+    load_dotenv(path)
+    for key, prompt in (
+        ("TELEGRAM_BOT_TOKEN", "Токен Telegram-бота"),
+        ("ALLOWED_CHAT_ID", "ID группы (отрицательное число)"),
+        ("ADMIN_USER_IDS", "ID администраторов через запятую"),
+    ):
+        if not os.getenv(key, "").strip():
+            status("введите в терминале · " + prompt.lower())
+            read = getpass if key == "TELEGRAM_BOT_TOKEN" else input
+            value = read(prompt + ": ").strip()
+            if not value:
+                raise SystemExit("Настройка прервана.")
+            os.environ[key] = value
+            set_key(str(path), key, value)
+    try:
+        Settings.from_env()
+    except (KeyError, ValueError):
+        raise SystemExit("Проверьте ID группы, администраторов и лимиты в .env.") from None
+
+
 def main():
     if os.name == "posix":
         os.umask(0o077)
@@ -223,6 +211,12 @@ def main():
     for name in ("httpx", "httpcore", "telegram", "telegram.ext", "asyncio"):
         logging.getLogger(name).setLevel(logging.CRITICAL + 1)
     try:
+        try:
+            configure()
+        except (SystemExit, EOFError) as error:
+            status("настройка не завершена. Проверьте терминал.")
+            logger.warning("Настройка Telegram прервана. %s", error)
+            raise SystemExit(1) from None
         s = Settings.from_env()
         db = Database(s.db_path)
         db.initialize()
@@ -240,7 +234,7 @@ def main():
         app.add_handler(
             CallbackQueryHandler(
                 panel.vote,
-                pattern=r"^(?:skip|unskip|pause|resume|quieter|louder):[1-9][0-9]{0,18}\Z",
+                pattern=BUTTON,
             )
         )
         app.add_handler(
@@ -248,7 +242,11 @@ def main():
         )
         app.add_error_handler(on_error)
         logger.info("Подключение к Telegram. Прокси: %s", "задан" if proxy else "системный")
-        app.run_polling(allowed_updates=["message", "callback_query"], drop_pending_updates=False)
+        app.run_polling(
+            allowed_updates=["message", "callback_query"],
+            drop_pending_updates=False,
+            bootstrap_retries=3,
+        )
     except Exception as exc:
         report_error(exc)
         logger.error(

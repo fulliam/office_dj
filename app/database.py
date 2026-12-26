@@ -55,6 +55,16 @@ class Database:
                     PRIMARY KEY(scope,subject_id)
                 ) STRICT"""
             )
+            c.execute("""CREATE TABLE IF NOT EXISTS ourmessanger_ids(
+                id INTEGER PRIMARY KEY,
+                kind TEXT NOT NULL,
+                external_id TEXT NOT NULL,
+                UNIQUE(kind, external_id)
+            ) STRICT""")
+            c.execute("""CREATE TABLE IF NOT EXISTS ourmessanger_cards(
+                chat_id TEXT PRIMARY KEY, queue_id INTEGER NOT NULL,
+                message_id TEXT NOT NULL, content TEXT NOT NULL
+            ) STRICT""")
             c.execute("""CREATE TABLE IF NOT EXISTS player(
                 id INTEGER PRIMARY KEY CHECK(id=1),
                 volume INTEGER NOT NULL CHECK(volume BETWEEN 0 AND 100)

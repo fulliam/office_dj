@@ -59,7 +59,21 @@
       <div class="brand">
         <svg><use href="#i-logo" /></svg>DJ kuca
       </div>
-      <div class="connection" id="telegram" role="status">Telegram · подключение</div>
+      <div class="connections">
+        <div class="connection" id="telegram" role="status" hidden></div>
+        <div class="connection" id="ourmessanger" role="status" hidden></div>
+      </div>
+      <select
+        id="mode"
+        aria-label="Подключения ботов"
+        title="Выберите, откуда принимать команды"
+        disabled
+      >
+        <option value="both">Оба бота</option>
+        <option value="telegram">Telegram</option>
+        <option value="ourmessanger">OurMessanger</option>
+        <option value="off">Без ботов</option>
+      </select>
       <button
         id="keys"
         class="icon-btn"
@@ -86,7 +100,7 @@
         <div class="details">
           <div class="meta">
             <span class="state" id="status" role="status">Запуск плеера…</span>
-            <span id="vote" title="Голоса в Telegram за пропуск текущего трека" hidden>
+            <span id="vote" title="Голоса за пропуск текущего трека" hidden>
               <span id="dots"></span>За пропуск <b id="votes"></b>
             </span>
           </div>
@@ -164,7 +178,7 @@
         <div id="tracks"></div>
         <div class="hint">
           <svg><use href="#i-send" /></svg
-          ><span>Отправьте ссылку в группу Telegram, чтобы добавить трек</span>
+          ><span>Отправьте ссылку в группу, чтобы добавить трек</span>
         </div>
       </aside>
     </main>

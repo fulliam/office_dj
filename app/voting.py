@@ -5,8 +5,8 @@ from contextlib import closing, suppress
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 from telegram.error import BadRequest, RetryAfter
 
-from service import Request
-from urls import canonical_url
+from commands import button_request
+from panel import controls, current_track
 
 logger = logging.getLogger("queue_bot")
 
@@ -36,16 +36,10 @@ class VotePanel:
         if not query.message or query.message.chat.id != self.chat or query.from_user.is_bot:
             await query.answer("Голосование доступно только в группе.")
             return
-        action, target = query.data.split(":", 1)
-        argument = {"quieter": "-10", "louder": "+10"}.get(action, "")
-        request = Request(
-            update.update_id,
-            self.chat,
-            query.from_user.id,
-            "volume" if argument else action,
-            argument,
-            target=int(target),
-        )
+        request = button_request(update.update_id, self.chat, query.from_user.id, query.data)
+        if request is None:
+            await query.answer("Неизвестная команда.")
+            return
         try:
             result = await asyncio.to_thread(self.service.handle, request)
         except Exception:
@@ -68,10 +62,7 @@ class VotePanel:
             card = conn.execute(
                 "SELECT * FROM vote_messages WHERE chat_id=?", (self.chat,)
             ).fetchone()
-            head = conn.execute("""SELECT id,source,failure,paused,
-                (SELECT volume FROM player WHERE id=1) volume,
-                (SELECT COUNT(*) FROM skip_requests WHERE queue_id=queue.id) votes
-                FROM queue ORDER BY id LIMIT 1""").fetchone()
+            head = current_track(conn)
             return card, head
 
     def save(self, q, message, caption, votes):
@@ -111,14 +102,9 @@ class VotePanel:
             return
         if not head:
             return
-        q, source, failure, paused, volume, votes = head
-        caption = f"#{q} · {canonical_url(source).split('?')[0][:160]}"
-        caption += f"\n{'🔊' if volume else '🔇'} Громкость {volume}%"
-        if failure:
-            caption += f"\n⚠️ {failure}. Заказ сохранён, повтор автоматически."
-        if paused:
-            caption += "  ·  ⏸ На паузе"
-        text = ("⏳ Ждёт повтора" if failure else "🎧 Сейчас в плеере") + "\n" + caption
+        q, votes = head["id"], head["votes"]
+        panel = controls(head, self.limit)
+        caption, text = panel["caption"], panel["text"]
         if (
             card
             and card["caption"] == caption
@@ -127,20 +113,8 @@ class VotePanel:
             return
         keyboard = InlineKeyboardMarkup(
             [
-                [
-                    InlineKeyboardButton(
-                        f"⏭ Пропустить · {votes}/{self.limit}", callback_data=f"skip:{q}"
-                    ),
-                    InlineKeyboardButton("Отозвать голос", callback_data=f"unskip:{q}"),
-                ],
-                [
-                    InlineKeyboardButton("🔉 −10%", callback_data=f"quieter:{q}"),
-                    InlineKeyboardButton(
-                        "▶ Продолжить" if paused else "⏸ Пауза",
-                        callback_data=f"{'resume' if paused else 'pause'}:{q}",
-                    ),
-                    InlineKeyboardButton("🔊 +10%", callback_data=f"louder:{q}"),
-                ],
+                [InlineKeyboardButton(label, callback_data=value) for label, value in row]
+                for row in panel["buttons"]
             ]
         )
         if card:

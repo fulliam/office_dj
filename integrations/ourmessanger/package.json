@@ -1,0 +1,11 @@
+{
+  "name": "office-dj-ourmessanger",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.3.0"
+  },
+  "dependencies": {
+    "@ourmessanger/bot-sdk": "file:ourmessanger-bot-sdk-0.1.0.tgz"
+  }
+}

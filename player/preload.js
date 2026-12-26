@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('dj', {
   log: (message) => ipcRenderer.send('player:log', message),
-  botStatus: () => ipcRenderer.invoke('bot:status'),
+  connections: (mode) => ipcRenderer.invoke('bot:connections', mode),
   radio: () => ipcRenderer.invoke('radio:discover'),
   snapshot: () => ipcRenderer.invoke('queue:snapshot'),
   control: (action, value) => ipcRenderer.invoke('player:control', action, value),

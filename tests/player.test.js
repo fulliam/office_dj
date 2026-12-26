@@ -224,7 +224,11 @@ test('renderer keeps local and remote controls in sync on track change', async (
     errors = [];
   const dj = {
     snapshot: async () => structuredClone(data),
-    botStatus: async () => 'Telegram · подключён',
+    connections: async (mode = 'both') => ({
+      mode,
+      telegram: 'Telegram · подключён',
+      ourmessanger: 'Подключено',
+    }),
     log: (text) => {
       if (text.includes('Сбой')) errors.push(text);
     },
@@ -298,6 +302,13 @@ test('renderer keeps local and remote controls in sync on track change', async (
   await flush();
   await page.tick();
   assert.deepEqual(errors, []);
+  assert.equal(nodes.mode.value, 'both');
+  assert.equal(nodes.telegram.hidden, false);
+  assert.equal(nodes.ourmessanger.hidden, false);
+  nodes.mode.value = 'ourmessanger';
+  await nodes.mode.onchange();
+  assert.equal(nodes.telegram.hidden, true);
+  assert.equal(nodes.ourmessanger.hidden, false);
   assert.equal(media.volume, 57);
   assert.equal(nodes.title.textContent, 'Track 1');
   assert.equal(nodes.votes.textContent, '1 / 3');

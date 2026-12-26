@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, session } = require('electron');
 
 const path = require('node:path');
+const files = require('node:fs/promises');
 const { execFile } = require('node:child_process');
 
 app.commandLine.appendSwitch('disable-quic');
@@ -8,7 +9,9 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
 
 const ROOT = path.resolve(__dirname, '..');
-const PYTHON = process.env.DJ_PYTHON || path.join(ROOT, '.venv/bin/python');
+const PYTHON =
+  process.env.DJ_PYTHON ||
+  path.join(ROOT, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 const BRIDGE = path.join(ROOT, 'app', 'queue_bridge.py');
 
 let win;
@@ -49,6 +52,7 @@ function database(action, id, revision) {
       args,
       {
         cwd: ROOT,
+        windowsHide: true,
         timeout: 10000,
         maxBuffer: 6 * 1024 * 1024,
       },
@@ -73,11 +77,19 @@ ipcMain.on('player:log', (event, message) => {
   if (trusted(event) && typeof message === 'string') log('[Плеер]', safe(message));
 });
 
-ipcMain.handle('bot:status', async (event) => {
+const modes = new Set(['telegram', 'ourmessanger', 'both', 'off']);
+ipcMain.handle('bot:connections', async (event, mode) => {
   if (!trusted(event)) throw new Error('Denied');
-  const file = process.env.DJ_BOT_STATUS;
-  if (!file) return 'Telegram · нет данных';
-  return require('node:fs/promises').readFile(file, 'utf8');
+  const { DJ_MODE_FILE: file, DJ_BOT_STATUS: telegram, DJ_OM_STATUS: other } = process.env;
+  if (mode !== undefined) {
+    if (!modes.has(mode)) throw new Error('Invalid mode');
+    const pending = file + '.partial';
+    await files.writeFile(pending, mode, { mode: 0o600 });
+    await files.rename(pending, file);
+  }
+  const read = (path) => files.readFile(path, 'utf8');
+  const [selected, tg, om] = await Promise.all([read(file), read(telegram), read(other)]);
+  return { mode: selected, telegram: tg, ourmessanger: om };
 });
 
 async function readQueue(event, snapshot) {
